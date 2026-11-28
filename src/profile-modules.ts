@@ -69,19 +69,22 @@ function profileEntryPath(requireFromProfile: NodeRequire, name: string): string
 }
 
 async function importFromProfile(name: string, state: ModuleState): Promise<void> {
-  try {
-    const requireFromProfile = createRequire(join(profileDir(), 'package.json'))
-    const entry = profileEntryPath(requireFromProfile, name)
-    const mod = (await import(pathToFileURL(entry).href)) as { default?: unknown } | null | undefined
-    // DSH 0.2.1-rc.2 实测：这两个包都**没有** default 导出，聚合面就是整个
-    // 命名空间（mcp-client 导出 name/inject/Config/apply；atomic-write 导出
-    // writeFileAtomic/withFileLock，见各自 package.json 的 exports["."]）。
-    // 因此这里取到的是命名空间本身；保留 default 优先的写法只为兼容将来
-    // 可能出现的 default 聚合面，取到的成员名不变。
-    state.cache = mod !== null && mod !== undefined && mod.default !== undefined ? mod.default : mod
-  } catch {
-    state.cache = undefined
+  for (const base of resolutionBases()) {
+    try {
+      const entry = profileEntryPath(createRequire(base), name)
+      const mod = (await import(pathToFileURL(entry).href)) as { default?: unknown } | null | undefined
+      // DSH 0.2.1-rc.2 实测：这两个包都**没有** default 导出，聚合面就是整个
+      // 命名空间（mcp-client 导出 name/inject/Config/apply；atomic-write 导出
+      // writeFileAtomic/withFileLock，见各自 package.json 的 exports["."]）。
+      // 因此这里取到的是命名空间本身；保留 default 优先的写法只为兼容将来
+      // 可能出现的 default 聚合面，取到的成员名不变。
+      state.cache = mod !== null && mod !== undefined && mod.default !== undefined ? mod.default : mod
+      return
+    } catch {
+      // 换下一个解析起点。
+    }
   }
+  state.cache = undefined
 }
 
 // 串行预载：失败保持 cache undefined，由 loadFromProfile 的同步兜底兜住。
@@ -93,14 +96,36 @@ function loadFromProfile(name: string, state: ModuleState): unknown {
   if (state.failed) return null
   // 同步兜底：仅预载失败后（如脱离 profile 的测试/CLI 环境）首次调用时尝试；
   // 引擎环境再次拒绝即永久标记，避免每次调用都抛错。
-  try {
-    const mod = createRequire(join(profileDir(), 'package.json'))(name)
-    state.cache = mod !== null && mod !== undefined && mod.default !== undefined ? mod.default : mod
-  } catch {
-    state.failed = true
-    return null
+  for (const base of resolutionBases()) {
+    try {
+      const mod = createRequire(base)(name)
+      state.cache = mod !== null && mod !== undefined && mod.default !== undefined ? mod.default : mod
+      return state.cache
+    } catch {
+      // 换下一个解析起点。
+    }
   }
-  return state.cache
+  state.failed = true
+  return null
+}
+
+/**
+ * 运行时模块的解析起点，按优先级排列。
+ *
+ * 为什么不能只锚 profile：profile 用 pnpm `nodeLinker: hoisted`，只安装用户显式
+ * 声明的依赖；2026-11-28 在 DSH 0.2.3-alpha.3 实测 `@deepseek-ai/dsh-mcp-client`
+ * 与 `@deepseek-ai/dsh-atomic-write` 都不在 profile 的 node_modules 里（只有用户
+ * 装的插件），只锚 profile 会让 `loadMcpClient()` 恒为 null、项目级 MCP 一个都挂不上。
+ * 宿主的安装目录与进程入口一定解析得到它们，因此依次兜底；第一个能解析的起点胜出，
+ * 解析到的文件 URL 与宿主自己 import 的一致（ESM 缓存同一实例）。
+ */
+export function resolutionBases(): string[] {
+  const bases: string[] = [join(profileDir(), 'package.json')]
+  const installDir = process.env.DSH_INSTALL_DIR
+  if (typeof installDir === 'string' && installDir !== '') bases.push(join(installDir, 'package.json'))
+  const entry = process.argv[1]
+  if (typeof entry === 'string' && entry !== '') bases.push(resolve(entry))
+  return [...new Set(bases)]
 }
 
 export function loadMcpClient(): unknown {

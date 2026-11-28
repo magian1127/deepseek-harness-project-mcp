@@ -155,3 +155,33 @@ export type McpClientConfig =
        */
       serve?: ServeMetadata
     }
+
+/**
+ * 宿主 `tools` 服务的最小形状（DSH 0.2.3-alpha.2 起：工具执行器改为根注册表）。
+ *
+ * - `getAll(scope)` 取代已删除的 `definitions()/schemas()`：列出该视角能看到的条目；
+ *   PTC 根注册表下只有 `run_code`，根本没有选中根时抛 `TOOL_REGISTRY_UNAVAILABLE`。
+ * - `execute()` 从单次调用改为整批：输入是 `calls`（`arguments` 是模型给的**原始
+ *   JSON 字符串**）、`signal`、可选 `agent`；返回按 `callId` 对齐的 `results`。
+ *   调试台一次只提交一个调用，适配层负责拆包（见 `index.ts` 的 `adaptDebugTools`）。
+ */
+export interface HostToolsShape {
+  /** `scope` 是查看作用域（agent 对象）；缺省 = 全局视角。 */
+  getAll(scope?: unknown): Array<{ name: string; description?: string; parameters?: unknown }>
+  execute(input: {
+    calls: Array<{ type: 'tool-call'; id: string; name: string; arguments: string }>
+    signal: AbortSignal
+    /** 执行作用域（agent 对象）；缺省 = 全局视角。必须与列出时的 scope 一致。 */
+    agent?: unknown
+  }): Promise<{
+    results: Array<{
+      callId: string
+      result: {
+        isError: boolean
+        value?: unknown
+        content?: Array<Record<string, unknown>>
+        error?: { message?: string }
+      }
+    }>
+  }>
+}

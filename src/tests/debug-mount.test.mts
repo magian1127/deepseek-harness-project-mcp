@@ -83,8 +83,8 @@ function createMockContext(options: MockOptions = {}) {
 
 function fakeTools() {
   return {
-    schemas: () => [{ name: 'read' }, { name: 'mcp__srv__t' }],
-    execute: async () => ({ isError: false, value: { content: [] } }),
+    getAll: () => [{ name: 'read' }, { name: 'mcp__srv__t' }],
+    execute: async () => ({ results: [] }),
   }
 }
 

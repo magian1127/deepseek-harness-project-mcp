@@ -119,7 +119,7 @@ export interface DebugBridgeDeps {
    *
    * 由装配层注入（它拿得到 `agents` 服务）。返回 `undefined` 表示该会话没有活 agent，
    * 此时技能按全局视角列举、工具面也按全局视角列出——**不要**编造一个 scope，那会让
-   * `skills` 服务去查一条不存在的层链、`tools.schemas()` 查一个空作用域（会话级
+   * `skills` 服务去查一条不存在的层链、`tools.getAll()` 查一个空作用域（会话级
    * MCP 工具全部消失）。
    */
   skillScopeOf?: (sessionId: string) => unknown
@@ -349,12 +349,19 @@ export function installDebugBridge(webServer: DebugWebServerShape, deps: DebugBr
           // `agent.ctx` 的会话级工具（`mcp__*`）。解析不到就退回全局视角。
           const sessionId = asString(url.searchParams.get('session'))
           const scope = sessionId === undefined ? undefined : deps.skillScopeOf?.(sessionId)
-          const tools = projectTools(deps.tools.schemas(scope))
-          sendJson(res, 200, {
-            ok: true,
-            tools,
-            groups: projectGroups(tools),
-          })
+          try {
+            const tools = projectTools(deps.tools.getAll(scope))
+            sendJson(res, 200, {
+              ok: true,
+              tools,
+              groups: projectGroups(tools),
+            })
+          } catch (error) {
+            // DSH 0.2.3 的根注册表会抛 TOOL_REGISTRY_UNAVAILABLE（该视角没有选中的
+            // 根，例如 PTC 会话）或 INVALID_TOOL_COMPOSITION（同名多定义）。这不是
+            // HTTP 故障：回空面 + 原因，比让用户只看到 500 红字更可诊断。
+            sendJson(res, 200, { ok: true, tools: [], groups: [], unavailable: errorNameOf(error) })
+          }
           return
         }
 

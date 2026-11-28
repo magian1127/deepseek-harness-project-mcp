@@ -25,7 +25,7 @@
 | `index.ts` | 插件入口 `apply`：装配命令、订阅 `agent/created` 与 `agent/disposed`、挂载与卸载、写信任存储、持有按 `url` 的进行中启动表、控制台视图缓存（TTL + 主动失效）与后台挂载去重表 | **唯一做会话数据 I/O 与 Cordis 交互的模块**（`profile-modules.ts` / `serve.ts` 是显式例外，见下） |
 | `config-guard.ts` | 挂载前的 Config 自校验（`validateMountConfig`）与只记类型名的 `errorName` | 纯函数 |
 | `types.ts` | 宿主服务的最小鸭子类型（`HostContext` / `AgentContext` / `CommandsService` / `SystemPromptService` / `LoaderService` / `AgentShape` / `McpClientConfig` / `ServeMetadata`） | 无 |
-| `profile-modules.ts` | 从当前 profile 的模块解析上下文解析并预载 DSH 运行时模块 | 模块解析 + 文件读 |
+| `profile-modules.ts` | 从 profile / DSH 安装目录 / 宿主入口三个起点解析并预载 DSH 运行时模块（`resolutionBases()`） | 模块解析 + 文件读 |
 | `discovery.ts` | 项目根发现（向上找 `.git`）、`.mcp.json` 读取与解析；顶层无 `mcpServers` 时的**兼容解析**（只收含 `command` / `url` / `type` 的对象值，命中则置 `implicitServers`） | 纯函数 + 注入 I/O |
 | `values.ts` | `${VAR}` 展开与不受信 JSON 的形状守卫（`asStringArray` / `asStringRecord` / `expandRecord` / `expandList`） | 纯函数 |
 | `translate.ts` | 条目 → `McpClientConfig`、`serverName` 规范化、解析 `serve` 字段 | 纯函数 |
@@ -39,7 +39,7 @@
 | `same-origin.ts` | `requestAllowed`：两座 HTTP 桥**共用**的同源三重围栏（peer 回环 + `Host` 白名单 + `sec-fetch-site`/`Origin`），拒绝理由 `loopback-only` / `same-origin-only` | 纯函数 |
 | `console-bridge.ts` | `installConsoleBridge`：`webServer` 前缀路由（status/start/revoke），每个请求先过 `same-origin.ts` 的 `requestAllowed`（**不接收 nonce、不注册 `tapIndex`**）；同一 (动作, 会话, 服务器) 的在途请求只执行一次、重复到达立刻回 `accepted`，每个动作另有等待上限 | 注入 I/O；真实 HTTP I/O |
 | `debug-view.ts` | 调试台纯函数投影：`parseMcpToolName` / `groupTools` / `groupIdOf` / `filterTools` / `formFields` / `buildArguments` | 纯函数 |
-| `debug-executor.ts` | `DebugExecutor`：`callId` 序列、取消表、结果块投影（`.value` 优先、图片 4 MiB 截断）、`CallIdConflictError` | 纯函数 + 注入时钟 |
+| `debug-executor.ts` | `DebugExecutor`：`callId` 序列、取消表、结果块投影（`.value` 优先、图片 4 MiB 截断）、`CallIdConflictError`；单次调用形状由 `index.ts` 的 `adaptDebugTools()` 适配宿主批量 `execute` | 纯函数 + 注入时钟 |
 | `debug-bridge.ts` | `installDebugBridge`：`webServer` 前缀路由（tools / call / cancel / prompt-sections）+ `projectTools` / `projectGroups` 投影 | 注入 I/O；真实 HTTP I/O |
 | `client.js` | Client 半边（plain-JS bundle）：输入区按钮 + 内联锚定弹层；`conversation.view` 的「工具调试」Tab（工具树 / 调用 / 结果 / 提示词面）。只渲染 Host 算好的视图；状态取数走**有界轮询**（单飞 + 超时 + 指数退避 + 可见性暂停，见 §10.3） | 浏览器侧；不做会话数据折叠 |
 
@@ -155,6 +155,14 @@ DSH 0.1.7-rc 起，宿主的组合批次经模块 hooks 管线并行动态 impor
 3. 以文件 URL **异步 import 预载**（模块顶层 `await`）；
 4. 预载失败后才走同步 `require` 兜底（脱离 profile 的测试 / CLI 环境），再失败即
    **永久降级**并返回 `null`。
+
+**解析起点不止 profile**（2026-11-28 加入）：DSH 0.2.3-alpha.3 的 profile 用 pnpm
+`nodeLinker: hoisted`，只安装用户显式声明的依赖；实测 `@deepseek-ai/dsh-mcp-client` 与
+`@deepseek-ai/dsh-atomic-write` 都**不在** profile 的 `node_modules` 里（只有用户装的插件），
+只锚 profile 会让 `loadMcpClient()` 恒为 `null`、项目级 MCP 一个都挂不上。因此
+`resolutionBases()` 按优先级给出三个起点：profile → `DSH_INSTALL_DIR`（宿主的 `apps/cli`）→
+`process.argv[1]`（宿主进程入口）。第一个能解析的起点胜出，解析到的文件 URL 与宿主自己
+`import()` 的一致（ESM 缓存同一实例）。
 
 **0.2.1-rc.2 实测的包形状**（`src/tests/profile-export-contract.test.mts` 守护）：
 
@@ -323,7 +331,7 @@ src, !src/tests, tsconfig.json, tsconfig.tests.json
 | `serve-mount.test.mts` | 11 | **真实 spawn 拉起服务且 `serve.env` 真的到了子进程**（子进程写标记文件）、**真实 HTTP 健康端点成功时不 spawn**、失败 + 无 `serve` 记 warn 仍挂载、**并发挂载同一 url 只 spawn 一次**（子进程向同一文件追加，数行数）、**`serve` 元数据被剥离绝不交给 `ctx.plugin()`**、**展开后的 `serve.env` 值不出现在任何日志**、**回归：stdio 条目零额外动作**、**回归：stdio 仍追加会话标记**、`serve` 畸形（缺 `command` / `health` scheme 非法）跳过 `serve` 仍挂载、`readyTimeoutMs` 非法退回默认并留诊断 |
 | `debug-view.test.mts` | 9 | `parseMcpToolName` 的合法与六种畸形形态（含大小写敏感）、`groupTools` 的组顺序（MCP 服务器名字典序 → 内置 → 其他）与组内排序、**同一工具面正反输入得到逐字相同的分组**（不允许顺序抖动）、`groupIdOf` 与 `groupTools` 一致、`filterTools` 的名/描述/大小写/空关键词（返回同一引用）、`formFields` 的七种 schema 投影与四种畸形 schema、`buildArguments` 的类型转换/空串省略/必填报错/非法值不写入参数 |
 | `debug-executor.test.mts` | 12 | `projectValueBlocks` 的文本/图片/mimeType 回退/未支持块/元素级畸形/超大图片截断、`contentText` 只拼文本、成功调用**优先 `.value` 原始块**（模型面 `content` 不同）、`.value` 无块时回退模型面文本、失败调用的三种错误消息来源、自动 `callId` 跳过在途序号、**同一 `callId` 在途时被拒绝且不影响在途那条**、`cancel` 中止在途调用与未知 id 返回 false、**`execute` 抛错后仍从取消表摘除**、**scope 透传（有 scope 传 `agent`、无 scope 不塞该字段）** |
-| `debug-bridge.test.mts` | 21 | 路由前缀、**同源围栏放行浏览器同源请求（不带 nonce 也放行——真机修复的回归守护）** 含 `sec-fetch-site=none`/带同源 `Origin`/无 Origin/`localhost`/IPv6 回环五种合法形态、**非回环 peer / 非本机 Host / 缺 Host / 跨站 / 异源 Origin / 畸形 Origin 一律 403 且不执行工具**、拒绝理由区分 `loopback-only` 与 `same-origin-only`、`GET /api/tools` 的投影与分组形状、**`GET /api/tools` 带 `session` 时把 agent 当 scope 传给 `schemas`（会话级 `mcp__*` 出现；无 session / 解析不到时不造 scope）**、**`POST /api/call` 的 body 带 `session` 时把 agent 传给 `execute`（与列出同视角）**、`GET /api/prompt-sections` 的四态（正常/服务缺席/抛错/畸形）、`POST /api/call` 的成功与三种 400、`callId` 冲突 409、**执行器抛错降级为 500 + 错误类型名且响应体不含底层 message**、`POST /api/cancel` 的三态、未知路径与方法 404、disposer 注销、`projectTools` / `projectGroups` 纯投影；**技能**：`GET /api/skills` 的正常/服务缺席/抛错/畸形四态、**摘要不下发本机 `path`**、`GET /api/skill` 的正文/未知 404/缺 name 400/服务缺席也不崩、`projectSkills` 的默认 invocation 与丢 path、**带 `session` 时把 agent 当 `scope` 传给 `skills.list`/`skills.get`**、解析不到 agent 时退回全局视角（不凭空造 scope） |
+| `debug-bridge.test.mts` | 21 | 路由前缀、**同源围栏放行浏览器同源请求（不带 nonce 也放行——真机修复的回归守护）** 含 `sec-fetch-site=none`/带同源 `Origin`/无 Origin/`localhost`/IPv6 回环五种合法形态、**非回环 peer / 非本机 Host / 缺 Host / 跨站 / 异源 Origin / 畸形 Origin 一律 403 且不执行工具**、拒绝理由区分 `loopback-only` 与 `same-origin-only`、`GET /api/tools` 的投影与分组形状、**`GET /api/tools` 带 `session` 时把 agent 当 scope 传给 `getAll`（会话级 `mcp__*` 出现；无 session / 解析不到时不造 scope）**、**`POST /api/call` 的 body 带 `session` 时把 agent 传给 `execute`（与列出同视角）**、`GET /api/prompt-sections` 的四态（正常/服务缺席/抛错/畸形）、`POST /api/call` 的成功与三种 400、`callId` 冲突 409、**执行器抛错降级为 500 + 错误类型名且响应体不含底层 message**、`POST /api/cancel` 的三态、未知路径与方法 404、disposer 注销、`projectTools` / `projectGroups` 纯投影；**技能**：`GET /api/skills` 的正常/服务缺席/抛错/畸形四态、**摘要不下发本机 `path`**、`GET /api/skill` 的正文/未知 404/缺 name 400/服务缺席也不崩、`projectSkills` 的默认 invocation 与丢 path、**带 `session` 时把 agent 当 `scope` 传给 `skills.list`/`skills.get`**、解析不到 agent 时退回全局视角（不凭空造 scope） |
 | `debug-mount.test.mts` | 3 | `apply` 在 tools + webServer 都在场时挂上两座桥、**两座桥都不注册 `tapIndex` 页面注入**（桌面版回归守护：桌面文档由 Electron shell 直读打包 dist，注入永不执行，一旦有人加回来立刻变红）、卸载后路由全部撤销且无注入残留、**tools 缺席时不挂调试台但 MCP 控制台照挂**、**webServer 晚到时由重试补挂且只挂一次** |
 | `console-bridge.test.mts` | 8 | **路由层不缓存视图**（分层守护：缓存必须在装配层，`viewFor` 每次都被调用）、动作结果原样透传（`{ok:true,accepted:true}` 走 200，失败仍 200 + `reason`）、**同一 (动作, 会话, 服务器) 的去重**（动作只执行一次、后到者立刻回 `accepted`、两个请求各写自己的 `res`）、去重键不误伤（不同 server / session / start 与 revoke 各自执行）、**动作超过上限按 `timeout` 结算且迟到结算不二次写响应**、拒绝归一为错误类型名且不透出错误消息、**客户端已断开（`destroyed` / `writableEnded`）时不写不抛**、disposer 注销路由 |
 | `console-async.test.mts` | 8 | **`agent/created` 对 mount 计划返回 `undefined`**（挂载留在后台，回归"会话创建被 serve 等待阻塞"）、**HTTP 条目健康检查挂住时 `agent/created` 仍立即返回**（用可控 `fetch` 证明）、**`POST start` 在批准写入后立刻回 `accepted`**（响应写出时健康检查仍未结算，且批准记录已落盘）、**同一 (会话, 服务器) 并发 start 只执行一次挂载**、**TTL 内两次 `GET status` 只合成一次视图**（以 `loader.entries()` 调用次数为观测面）、`start` 批准写入失效缓存（挂载仍挂起时状态已是 `starting`）、`revoke` 写入失效缓存（立即回 `unauthorized`）、**会话不可寻址时不缓存 `null`** |

@@ -514,8 +514,13 @@ headless / SDK 等没有 `webServer` 或没有 Client 的 profile 上不存在�
 **按会话作用域列举与执行**（2026-10-26 修复）：宿主 `tools` 服务分层注册，挂在 `agent.ctx`
 的工具（会话级 MCP——本插件的 `.mcp.json` 挂载、Godot 接入层的 `mcp__godot__*` 都是这一类）
 在全局视角里**不可见也不可执行**。调试台把当前 `sessionId` 解析成 agent 作为 scope：列出
-（`schemas(scope)`）与执行（`execute({ agent })`）传**同一个** scope，所以工具树里能看到的
-就一定能调。解析不到活 agent 时退回全局视角（不报错）。
+（`tools.getAll(scope)`）与执行（批量 `execute({ calls, agent })`）传**同一个** scope，所以工具树
+里能看到的就一定能调。解析不到活 agent 时退回全局视角（不报错）。
+
+DSH 0.2.3-alpha.2 起工具执行器改为**根注册表**（`schemas()`/`definitions()` 已删除）：`getAll(scope)`
+只列出该 scope 选中的根注册表的条目。普通会话用 native 根，能拿到全量工具；**PTC 根注册表下只有
+`run_code`**（这是宿主契约，不是本插件的缺陷）。该视角没有选中根（`TOOL_REGISTRY_UNAVAILABLE`）或
+同名多定义（`INVALID_TOOL_COMPOSITION`）时，工具面返回空列表并带 `unavailable` 原因，而不是 500。
 
 ### 7A.1 三个栏位
 
@@ -566,6 +571,10 @@ headless / SDK 等没有 `webServer` 或没有 Client 的 profile 上不存在�
 
 - 每次执行由前端生成 `callId`，Host 用它登记取消表；[取消] 会 `abort` 该次调用的
   `AbortSignal`。
+- 执行走宿主 0.2.3 的批量入口（一次只提交一个调用）：参数由表单对象重新序列化成模型原始
+  JSON 字符串，**不传 `log`**（调试台的调用不写进会话的 tool call/result 事件）。因此它现在
+  走**完整流水线**：`tools/pre-execute`、审批、guard 与包装层都会生效——审批策略为 `ask` 的工具
+  会等 GUI 审批，`UNKNOWN_TOOL` 会带上「可以直接调用的条目」。
 - 同一个 `callId` 在途时重复提交被拒绝（HTTP 409）：覆盖取消表会让前一次调用永远取消不掉。
 - 结果优先取工具返回值的**原始内容块**（`.value.content`），而不是模型面投影：图片因此
   能看到，而不是被降级成占位文本。图片 base64 超过 4 MiB 字符会被截断并标注。
@@ -583,6 +592,8 @@ headless / SDK 等没有 `webServer` 或没有 Client 的 profile 上不存在�
   同源页面手动触发（见 §7A.5 的准入围栏）。
 - **没有 `tools` 服务的部署不装配调试路由**：那里没有工具面可调试，挂上只会永远显示空列表。
 - **没有 `webServer` 的部署**（headless / SDK）没有调试台，与 §7.4 同一条非目标。
+- **路由默认要求宿主认证**（DSH 0.2.2-rc.2 起）：浏览器同源页面带 cookie 正常通过；没有认证
+  provider 的 webServer 组合会先被宿主以 503 拒绝，这时不是本插件的围栏在拒。
 
 ### 7A.5 准入围栏（两座桥同一套，为什么不用 nonce）
 

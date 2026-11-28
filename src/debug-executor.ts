@@ -61,7 +61,7 @@ export class CallIdConflictError extends Error {}
 /** 宿主 `tools` 服务的最小鸭子类型（不 import `@deepseek-ai/*`，红线 1）。 */
 export interface DebugToolsShape {
   /** `scope` 是查看作用域（agent 对象）；缺省 = 全局视角。 */
-  schemas(scope?: unknown): Array<{ name: string; description?: string; parameters?: unknown }>
+  getAll(scope?: unknown): Array<{ name: string; description?: string; parameters?: unknown }>
   execute(input: {
     callId: string
     name: string

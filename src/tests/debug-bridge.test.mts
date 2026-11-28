@@ -102,7 +102,7 @@ function fakeResponse() {
 
 function fakeTools(overrides: Partial<DebugToolsShape> = {}): DebugToolsShape {
   return {
-    schemas: () => [],
+    getAll: () => [],
     execute: async () => ({ isError: false, value: { content: [{ type: 'text', text: 'ok' }] } }),
     ...overrides,
   }
@@ -206,7 +206,7 @@ test('认证：非回环 peer / 非本机 Host / 跨站一律 403，且不触发
 test('GET /api/tools：投影工具面并附分组（组只带名字）', async () => {
   const { call } = harness({
     tools: fakeTools({
-      schemas: () => [
+      getAll: () => [
         { name: 'mcp__srv__shot', description: '截图', parameters: { properties: { path: { type: 'string' } } } },
         { name: 'read' },
         { name: 'third_party_tool', description: 'x' },
@@ -231,13 +231,13 @@ test('GET /api/tools：投影工具面并附分组（组只带名字）', async 
   assert.deepEqual(body.groups[0].tools, ['mcp__srv__shot'])
 })
 
-test('GET /api/tools：带 session 时把 agent 当 scope 传给 schemas（会话级 mcp__* 工具才会出现）', async () => {
+test('GET /api/tools：带 session 时把 agent 当 scope 传给 getAll（会话级 mcp__* 工具才会出现）', async () => {
   const scope = { id: 'agent-object' }
   const seen: unknown[] = []
   let receivedSession: string | undefined
   const { call } = harness({
     tools: fakeTools({
-      schemas: (passed?: unknown) => {
+      getAll: (passed?: unknown) => {
         seen.push(passed)
         return [
           { name: 'read' },
@@ -255,10 +255,10 @@ test('GET /api/tools：带 session 时把 agent 当 scope 传给 schemas（会�
   const { status, body } = await call('GET', '/api/tools?session=sess-1')
   assert.equal(status, 200)
   assert.equal(receivedSession, 'sess-1', 'session 参数要交给解析函数')
-  assert.equal(seen[0], scope, 'agent 作为 scope 传进 tools.schemas')
+  assert.equal(seen[0], scope, 'agent 作为 scope 传进 tools.getAll')
   assert.ok(body.tools.some((tool: any) => tool.name === 'mcp__godot__connect'), '会话级 MCP 工具必须出现')
 
-  // 不带 session：全局视角（schemas 不带参调用）。
+  // 不带 session：全局视角（getAll 不带参调用）。
   const global = await call('GET', '/api/tools')
   assert.equal(seen[1], undefined, '无 session 时不得凭空造 scope')
   assert.ok(!global.body.tools.some((tool: any) => tool.name === 'mcp__godot__connect'), '全局视角不含会话级工具')
@@ -266,7 +266,7 @@ test('GET /api/tools：带 session 时把 agent 当 scope 传给 schemas（会�
   // 解析不到 agent：同样退回全局视角。
   const gone = harness({
     tools: fakeTools({
-      schemas: (passed?: unknown) => {
+      getAll: (passed?: unknown) => {
         seen.push(passed)
         return []
       },

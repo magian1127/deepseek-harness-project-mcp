@@ -56,6 +56,7 @@ import type {
   AgentShape,
   Disposer,
   HostContext,
+  HostToolsShape,
   McpClientConfig,
   PluginFiberShape,
   SystemPromptService,
@@ -605,6 +606,29 @@ function mountedServers(
 }
 
 /**
+ * 把 DSH 0.2.3 的根注册表 + 批量 `execute` 适配成调试台的单次调用形状。
+ *
+ * 为什么适配放这里而不是改 `debug-executor.ts`：执行器守护的是"callId / 取消表 /
+ * 结果投影"这些**本插件自己的**契约（有独立测试），宿主批量 API 的差异只属于装配层。
+ * 一次只提交一个调用；`arguments` 由对象重新序列化成模型原始 JSON 字符串。
+ */
+function adaptDebugTools(host: HostToolsShape): DebugToolsShape {
+  return {
+    getAll: scope => host.getAll(scope),
+    execute: async ({ callId, name, arguments: args, signal, agent }) => {
+      const batch = await host.execute({
+        calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args === undefined ? {} : args) }],
+        signal,
+        ...agent === undefined ? {} : { agent },
+      })
+      const settled = batch.results.find(entry => entry.callId === callId)?.result
+      if (settled === undefined) throw new Error(`工具批次没有返回 ${callId} 的结果`)
+      return settled
+    },
+  }
+}
+
+/**
  * 插件入口。
  *
  * 装配顺序刻意是"先命令、后监听"：命令注册是同步的，`apply` 返回后立刻可用；
@@ -901,8 +925,12 @@ export function apply(ctx: HostContext, config: unknown): void {
   let debugInstalled = false
   const tryInstallDebugBridge = (): void => {
     if (debugInstalled) return
-    const tools = ctx.get('tools') as DebugToolsShape | undefined
-    if (tools === undefined || tools === null || typeof tools.schemas !== 'function') return
+    const hostTools = ctx.get('tools') as HostToolsShape | undefined
+    // 0.2.3-alpha.2 起工具服务是根注册表 + 批量 execute：旧名 schemas() 已删除，
+    // 只认 getAll()/execute()，否则调试台永远装不上（而旧代码还会在调用时抛错）。
+    if (hostTools === undefined || hostTools === null
+      || typeof hostTools.getAll !== 'function' || typeof hostTools.execute !== 'function') return
+    const tools = adaptDebugTools(hostTools)
     const webServer = ctx.get('webServer') as DebugWebServerShape | undefined
     if (webServer === undefined || webServer === null || typeof webServer.register !== 'function') return
     debugInstalled = true

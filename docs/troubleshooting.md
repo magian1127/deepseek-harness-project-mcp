@@ -119,6 +119,34 @@ curl.exe -s -o NUL -w "%{http_code}" "http://127.0.0.1:<端口>/project-mcp/stat
    还可能正在等自己的服务就绪。弹层显示 `启动中` 就是这种情况；落定后工具在下一轮出现。
    若长时间停在 `启动中`，按"等很久"排查服务本身。
 
+### 项目级 MCP 一个都挂不上（日志里只有"未能从 profile 解析"）
+
+DSH 0.2.3-alpha.3 的 profile 用 pnpm `nodeLinker: hoisted`，只装用户显式声明的依赖。
+`@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-atomic-write` 属于宿主安装，**不在 profile
+的 `node_modules` 里**；0.1.0 只锚 profile 时 `loadMcpClient()` 恒为 `null`，表现为批准能点、
+状态正常、工具永远不出现。0.1.1 起 `resolutionBases()` 依次尝试 profile → `DSH_INSTALL_DIR`
+→ 宿主进程入口，正常安装下都能解析到。
+
+核对当前构建是否已修：
+
+```powershell
+node -e "import('<本包>/lib/profile-modules.js').then(m => console.log(m.loadMcpClient() ? 'ok' : 'NULL'))"
+```
+
+输出 `NULL` 时，先确认进程里 `DSH_INSTALL_DIR` 存在且指向宿主 `apps/cli`，再看日志里是否有
+`未能从 profile 解析到`（新构建会带解析起点诊断）。
+
+### 「工具调试」Tab 工具面为空或显示 unavailable
+
+- 空面 + `unavailable: 'ToolRegistryUnavailableError'`：该视角没有选中的根注册表。普通会话
+  不应出现；PTC / 未装 `tool-registry-native` 的组合才会。
+- 空面 + `unavailable: 'ToolCompositionError'`：某个工具名在决定作用域里有多个定义（通常是
+  两个插件注册了同名工具）。按名字排查，不是调试台的缺陷。
+- **PTC 会话只列 `run_code`** 是宿主契约：PTC 根注册表不暴露被调用的工具，调试台没有 API 能
+  列出绑定。要调试具体工具，用 native 根的会话。
+- 列出与执行都带同一个 agent scope；无 `session` 参数时是全局视角（看不到 `agent.ctx` 上的
+  `mcp__*`）。
+
 ### 连接失败
 
 - 挂载设了 `failOnStartupError: false`：坏服务器只记日志，**不影响会话创建**。

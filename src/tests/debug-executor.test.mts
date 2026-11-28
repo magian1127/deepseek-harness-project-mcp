@@ -28,7 +28,7 @@ function steppedClock(): () => number {
 
 function fakeTools(overrides: Partial<DebugToolsShape> = {}): DebugToolsShape {
   return {
-    schemas: () => [],
+    getAll: () => [],
     execute: async () => ({ isError: false, value: { content: [{ type: 'text', text: 'ok' }] } }),
     ...overrides,
   }
