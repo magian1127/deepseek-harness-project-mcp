@@ -191,25 +191,35 @@ profile，拿不到与桌面运行时同实例的 DSH 模块。
 
 ### 3.3 `engines.dsh` 准入门禁
 
-`package.json` 声明 `"engines": { "node": …, "dsh": ">=0.2.0-rc.2 <0.3.0-0" }`。这是 DSH
-0.2.1-alpha.3 引入的规则（`packages/boot/app-boot/src/plugin-compatibility.ts`）：
+`package.json` 声明 `"engines": { "node": …, "dsh": ">=0.3.0-rc.1 <0.4.0-0" }`。这是 DSH
+0.2.1-alpha.3 引入、0.3.0 仍沿用的规则（`packages/boot/app-boot/src/plugin-compatibility.ts`）：
 
 - 清单有 `engines.dsh` 时**它单独决定**结果，`@deepseek-ai/dsh-*` 的 `peerDependencies` 被完全忽略；
 - 判定用 `semver.satisfies(version, range, { includePrerelease: true })`，否则 `0.2.1-rc.2` 会被误拒；
 - `engines` 不是对象、或 `engines.dsh` 不是字符串 → 该包被**拒绝加载**；
 - `engines.dsh` 里写 `workspace:` 协议一律视为不兼容（只有 peer 里允许）。
 
+取值规则（每次适配 DSH 都适用）：
+
+- **下界 = 本次实际适配并验证过的 release tag**（当前 `0.3.0-rc.1`）。每次适配新的 DSH 版本后
+  **必须同一次抬高**：安装、bundle 载入、行准入与插件市场都只读这一个清单字段，
+  npm / GitHub / tarball / `link:` / 手写 patch 行没有例外；保留旧下界等于让旧版 DSH 继续安装新版插件。
+- **上界写下一个主版本的 `-0` 哨兵**：`<0.4.0` 会放行 `0.4.0-alpha.1`，`<0.4.0-0` 才能排除整条 0.4.0 预发布线。
+- 下界是闭区间起点，`0.3.0-rc.1` 本身判兼容，**不能**当负向样本。
+
 改动清单后用宿主真实的 `evaluatePluginCompatibility` 验证，不要自己复刻 semver 逻辑：
 
 ```powershell
-# 在 DSH 检出目录下执行；正向必须退出 0
-npx tsx <工作区>/temp/check-engines-dsh.mjs deepseek-harness-project-mcp
+# 在插件工作区根执行（Node 22 用 DSH 检出目录的 npx tsx）；正向必须退出 0
+$env:DSH_CHECKOUT = '<deepseek-harness 检出根目录>'
+node scripts/check-engines-dsh.mjs deepseek-harness-project-mcp
 
 # 负向必须退出 1（证明门禁真的生效）
-npx tsx <工作区>/temp/check-engines-dsh.mjs deepseek-harness-project-mcp --runtime 0.1.7-alpha.2
+node scripts/check-engines-dsh.mjs --runtime 0.3.0-alpha.1 deepseek-harness-project-mcp
+node scripts/check-engines-dsh.mjs --runtime 0.4.0-alpha.1 deepseek-harness-project-mcp   # 验上界
 ```
 
-负向版本**不要**用 `0.2.0-rc.2`：它是范围下界本身，必然通过。
+负向版本**不要**用 `0.3.0-rc.1`：它是范围下界本身，必然通过。
 
 ## 4. 不可破坏的约束
 

@@ -28,8 +28,9 @@ DSH 的 MCP 配置原本只有 profile（进程）作用域：写进 profile 补
 
 ## 环境要求
 
-- **DeepSeek Harness `>=0.2.0-rc.2 <0.3.0-0`**（`package.json` 的 `engines.dsh`，由宿主在安装与 profile 启动时强制校验；0.1.x 及更早会被判不兼容并拒绝加载）
-- 实测基线 DSH 0.2.1-rc.2（`@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-atomic-write` 均为 `0.2.1-rc.2`）
+- **DeepSeek Harness `>=0.3.0-rc.1 <0.4.0-0`**（`package.json` 的 `engines.dsh`，由宿主在安装、profile 启动的 bundle 载入与 patch 行准入三处强制校验；低于 0.3.0-rc.1 的版本会拒绝安装或加载本插件）
+- 每次适配新的 DSH 版本，本插件都会同步抬高这个下界——旧版 DSH 不得安装或载入新版插件；升级后若插件"消失"，先看宿主启动输出里的 `skipping profile bundle` 与版本要求
+- 实测基线 DSH 0.3.0-rc.1（`@deepseek-ai/dsh-mcp-client` 与 `@deepseek-ai/dsh-atomic-write` 均为 `0.3.0-rc.1`）
 - Node.js `^22.19.0 || >=24.0.0`
 - 本插件有 Host 半边与一个极小的 Client 半边（输入区按钮 + 弹层、工具调试 Tab），没有 Web 配置表单，也不注册模型工具
 
