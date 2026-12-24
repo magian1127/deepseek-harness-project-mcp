@@ -29,9 +29,9 @@ approve it per project.
 
 ## Requirements
 
-- **DeepSeek Harness `>=0.3.0-rc.1 <0.4.0-0`** (the `engines.dsh` field in `package.json`, enforced by the host on install, on bundle load at profile startup and on patch-row admission; older runtimes refuse to install or load this plugin)
+- **DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0`** (the `engines.dsh` field in `package.json`, enforced by the host on install, on bundle load at profile startup and on patch-row admission; older runtimes refuse to install or load this plugin)
 - Every adaptation to a newer DSH raises that lower bound, so an older DSH can never install or load the newer plugin; if the plugin "disappears" after an upgrade, check the host startup output for `skipping profile bundle`
-- Verified baseline: DSH 0.3.0-rc.1 (`@deepseek-ai/dsh-mcp-client` and `@deepseek-ai/dsh-atomic-write` are both `0.3.0-rc.1`)
+- Verified baseline: DSH 0.4.0-alpha.1 (`@deepseek-ai/dsh-mcp-client` and `@deepseek-ai/dsh-atomic-write` are both `0.4.0-alpha.1`)
 - Node.js `^22.19.0 || >=24.0.0`
 - A host half plus a minimal client half (the composer button with its popup, and the Tool Debug tab); no web settings form, and no model tools of its own
 
