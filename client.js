@@ -533,7 +533,7 @@ window.__ModuleLoader__.load({
 
     /** 调试台样式：主题 token + 容器查询，随 fiber 清理（与 MCP 控制台同源风格）。 */
     const DEBUG_CSS = [
-      '.twb{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--dsw-alias-fg-default,inherit);font-size:13px;background:var(--dsw-alias-bg-layer-1,inherit)}',
+      '.twb{display:flex;flex-direction:column;isolation:isolate;z-index:1;flex:1 1 0;min-height:0;margin-block:1px calc(-1 * var(--dsh-composer-height,152px));width:100%;box-sizing:border-box;overflow:hidden;color:var(--dsw-alias-fg-default,inherit);font-size:13px;background:var(--dsw-alias-bg-layer-1,inherit)}',
       '.twb-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border,rgba(128,128,128,.35));font-size:12px}',
       '.twb-badge{padding:1px 6px;border-radius:8px;border:1px solid var(--dsw-alias-border,rgba(128,128,128,.35))}',
       '.twb-badge.warn{color:var(--dsw-alias-warning,#b26a00)}',
@@ -1228,11 +1228,11 @@ window.__ModuleLoader__.load({
 
       const selected = selectedName === null ? null : byName[selectedName] || null
 
-      // data-conversation-composer-overlay：让 ConversationRoot 把本视图切成 overlay
-      // 布局（滚动体自持、底部 composer 变浮动条），与轨迹 Tab 一致。
+      // DSH 0.4.0-alpha.2 起移除 data-conversation-composer-overlay，改由 .twb 自身
+      // flex:1 1 0 + margin-block + z-index:1 声明自持滚动并避开宽度拖拽条与底部输入框。
       return h(
         'div',
-        { className: 'twb', 'data-conversation-composer-overlay': '' },
+        { className: 'twb' },
         h(
           'div',
           { className: 'twb-bar' },

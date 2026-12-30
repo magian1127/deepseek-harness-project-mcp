@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { apply } from '../index.js'
 import type { HostContext } from '../types.js'
 
@@ -109,3 +112,23 @@ test('apply 注册 agent/created 监听，且随插件卸载注销', () => {
 // 提示注入（`renderNotice` / `injectNotice`）已随控制台化删除：未批准时系统提示词里
 // 不得出现任何项目级 MCP 内容（G4）。"什么都不注入"这条由 `mount.test.mts` 的 G4 用例
 // 在穿过 `apply` 的端到端面上守护，比单测一个纯文本函数更有意义。
+
+test('client.js 工具调试 Tab 适配 DSH 0.4.1 浮层布局（不再使用已移除的 overlay 属性）', () => {
+  const pkgRoot = fileURLToPath(new URL('../..', import.meta.url))
+  const clientSource = readFileSync(join(pkgRoot, 'client.js'), 'utf8')
+  assert.equal(
+    clientSource.includes("'data-conversation-composer-overlay'"),
+    false,
+    'client.js 不得再使用 DSH 0.4.0-alpha.2 移除的 data-conversation-composer-overlay 属性',
+  )
+  assert.match(
+    clientSource,
+    /\.twb\{[^}]*z-index:1[^}]*flex:1 1 0[^}]*margin-block:1px calc\(-1 \* var\(--dsh-composer-height,152px\)\)/,
+    '.twb 应使用 0.4.1 对齐的 z-index / flex / margin-block 浮层布局',
+  )
+  assert.equal(
+    /\.twb\{[^}]*height:100%/.test(clientSource),
+    false,
+    '.twb 不得再携带 height:100%（与新 flex 浮层布局冲突）',
+  )
+})

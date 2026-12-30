@@ -37,11 +37,13 @@ export interface PluginFiberShape extends PromiseLike<unknown> {
 /**
  * 会话 agent 的上下文：宿主上下文 + 挂载子插件的能力。
  *
- * 与 `HostContext` 分开是因为挂载只发生在 agent scope 上（`agent.ctx.plugin(...)`），
- * 而全局 `apply` 拿到的宿主上下文不需要 `plugin`。
+ * 与 `HostContext` 分开是因为挂载只发生在 agent scope 上（DSH 0.4.1 起 Cordis
+ * 推荐 `agent.ctx.use(...)`，保留 `plugin` 兼容回退），而全局 `apply` 拿到的宿主
+ * 上下文不需要该能力。
  */
 export interface AgentContext extends HostContext {
-  plugin(plugin: unknown, config?: unknown): PluginFiberShape
+  use?(plugin: unknown, config?: unknown): PluginFiberShape
+  plugin?(plugin: unknown, config?: unknown): PluginFiberShape
 }
 
 /** commands 服务：斜杠命令注册。 */

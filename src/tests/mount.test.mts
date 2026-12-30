@@ -1257,3 +1257,28 @@ test('标记只含 SessionId：不得把展开后的 env 值带进命令行', as
     '标记必须是命令行的全部新增内容',
   )
 })
+
+test('DSH 0.4.1 Cordis 适配：agent.ctx 同时提供 use 与 plugin 时优先调用 use', async () => {
+  const project = makeProject({ alpha: { command: 'node' } })
+  approveAll(project, ['alpha'])
+  const harness = createHarness()
+  apply(harness.host as never, {})
+
+  const baseAgent = harness.makeAgent(project, { id: 'session-use' })
+  let useCalled = 0
+  let pluginCalled = 0
+  const originalPlugin = baseAgent.ctx.plugin
+  ;(baseAgent.ctx as any).use = (plugin: unknown, config: unknown) => {
+    useCalled += 1
+    return originalPlugin(plugin, config)
+  }
+  ;(baseAgent.ctx as any).plugin = (plugin: unknown, config: unknown) => {
+    pluginCalled += 1
+    return originalPlugin(plugin, config)
+  }
+
+  await harness.fire('agent/created', { agent: baseAgent })
+  await harness.waitFor(() => harness.pluginCalls.length === 1, '通过 ctx.use 挂载')
+  assert.equal(useCalled, 1, '应调用 agent.ctx.use()')
+  assert.equal(pluginCalled, 0, 'use 存在时不应再退回已弃用的 agent.ctx.plugin()')
+})

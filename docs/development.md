@@ -191,7 +191,7 @@ profile，拿不到与桌面运行时同实例的 DSH 模块。
 
 ### 3.3 `engines.dsh` 准入门禁
 
-`package.json` 声明 `"engines": { "node": …, "dsh": ">=0.4.0-alpha.1 <0.5.0-0" }`。这是 DSH
+`package.json` 声明 `"engines": { "node": …, "dsh": ">=0.4.1-alpha.1 <0.5.0-0" }`。这是 DSH
 0.2.1-alpha.3 引入、0.3.0 仍沿用的规则（`packages/boot/app-boot/src/plugin-compatibility.ts`）：
 
 - 清单有 `engines.dsh` 时**它单独决定**结果，`@deepseek-ai/dsh-*` 的 `peerDependencies` 被完全忽略；
@@ -201,11 +201,11 @@ profile，拿不到与桌面运行时同实例的 DSH 模块。
 
 取值规则（每次适配 DSH 都适用）：
 
-- **下界 = 本次实际适配并验证过的 release tag**（当前 `0.4.0-alpha.1`）。每次适配新的 DSH 版本后
+- **下界 = 本次实际适配并验证过的 release tag**（当前 `0.4.1-alpha.1`）。每次适配新的 DSH 版本后
   **必须同一次抬高**：安装、bundle 载入、行准入与插件市场都只读这一个清单字段，
   npm / GitHub / tarball / `link:` / 手写 patch 行没有例外；保留旧下界等于让旧版 DSH 继续安装新版插件。
 - **上界写下一个主版本的 `-0` 哨兵**：`<0.5.0` 会放行 `0.5.0-alpha.1`，`<0.5.0-0` 才能排除整条 0.5.0 预发布线。
-- 下界是闭区间起点，`0.4.0-alpha.1` 本身判兼容，**不能**当负向样本。
+- 下界是闭区间起点，`0.4.1-alpha.1` 本身判兼容，**不能**当负向样本。
 
 改动清单后用宿主真实的 `evaluatePluginCompatibility` 验证，不要自己复刻 semver 逻辑：
 
@@ -215,11 +215,11 @@ $env:DSH_CHECKOUT = '<deepseek-harness 检出根目录>'
 node scripts/check-engines-dsh.mjs deepseek-harness-project-mcp
 
 # 负向必须退出 1（证明门禁真的生效）
-node scripts/check-engines-dsh.mjs --runtime 0.3.0-rc.1 deepseek-harness-project-mcp
+node scripts/check-engines-dsh.mjs --runtime 0.4.0-alpha.1 deepseek-harness-project-mcp
 node scripts/check-engines-dsh.mjs --runtime 0.5.0-alpha.1 deepseek-harness-project-mcp   # 验上界
 ```
 
-负向版本**不要**用 `0.4.0-alpha.1`：它是范围下界本身，必然通过。
+负向版本**不要**用 `0.4.1-alpha.1`：它是范围下界本身，必然通过。
 
 ### 3.4 DSH 0.4.0-alpha.1 适配记录（2026-12-24）
 
@@ -228,6 +228,14 @@ node scripts/check-engines-dsh.mjs --runtime 0.5.0-alpha.1 deepseek-harness-proj
 - **未改代码**：挂载/审批/调试台链路不需要迁移；本次改动是门禁与文档。
 - **验证**：`npm run typecheck`、`npm test`（323 例：315 pass / 8 skip / 0 fail）、`npm pack --dry-run` 与 `dsh --profile web --dump-config` 见工作区 `docs/upgrade-dsh-040.md`。
 - **未验证**：重启 `dsh web` 后的真实 GUI（按钮、弹层、工具调试 Tab）与 `.mcp.json` 挂载链路；Host 半边要用户重启后才载入新版本。
+
+### 3.5 DSH 0.4.1-alpha.1 适配记录（2026-12-30）
+
+- **门禁**：`engines.dsh` 抬到 `>=0.4.1-alpha.1 <0.5.0-0`（版本升至 `0.1.4`）；正向 `0.4.1-alpha.1` 通过，负向 `0.4.0-alpha.1` / `0.5.0-alpha.1` 拒绝。
+- **客户端布局修复**：DSH `0.4.0-alpha.2`（`conversation-scroll-marks`）移除 `data-conversation-composer-overlay` 属性。`client.js` 同步移除该属性并去掉 `.twb` 的 `height:100%`，改用 `isolation:isolate;z-index:1;flex:1 1 0;min-height:0;margin-block:1px calc(-1 * var(--dsh-composer-height,152px));width:100%;box-sizing:border-box;overflow:hidden`，避免工具调试 Tab 止于输入框上方或被宽度拖拽条拦截点击。
+- **Cordis API 对齐**：`src/index.ts` 与 `src/types.ts` 改为优先调用 `agent.ctx.use()`（DSH 0.4.1 新增，取代已弃用的 `ctx.plugin()`），保留 `plugin` 回退兼容测试替身。
+- **其余契约核对**：`std:timer`、`CordisError -> FiberError`、`ctx.bail` 返回 `false`、`file-creation-mode`、`workspace-files`、`session-search`、`inbox-admitting-projection` 等均无命中。
+- **验证**：`npm run typecheck`、`npm test`（含新增浮层布局与 `ctx.use()` 回归）、`npm pack --dry-run` 见工作区 `docs/upgrade-dsh-041.md`。
 
 ## 4. 不可破坏的约束
 

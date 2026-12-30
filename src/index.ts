@@ -339,7 +339,14 @@ async function mountInto(
     return
   }
   const agentCtx = agent.ctx
-  if (agentCtx === undefined || typeof agentCtx.plugin !== 'function') return
+  const mountPlugin = agentCtx === undefined
+    ? undefined
+    : typeof agentCtx.use === 'function'
+      ? agentCtx.use
+      : typeof agentCtx.plugin === 'function'
+        ? agentCtx.plugin
+        : undefined
+  if (agentCtx === undefined || mountPlugin === undefined) return
 
   // 键不可用就**不挂载**：退回对象引用正是重复挂载那条缺陷的成因（见 `AgentKey`）。
   // 宁可少挂一次（用户可见、重开会话即恢复），也不能因为键不可用而多 spawn 一个进程。
@@ -408,8 +415,8 @@ async function mountInto(
 
     try {
       // 标记在守卫**之后**追加：守卫只作准入闸，标记是挂载期的修饰，且必须在交给
-      // `ctx.plugin()` 的那一份上（守卫返回的 config 可能不是入参本身）。
-      const fiber = agentCtx.plugin(McpClient, withSessionTag(guarded.config, key))
+      // `ctx.use()`/`ctx.plugin()` 的那一份上（守卫返回的 config 可能不是入参本身）。
+      const fiber = mountPlugin.call(agentCtx, McpClient, withSessionTag(guarded.config, key))
       // fiber 登记在插件侧：插件卸载时由 apply 的 effect 统一 dispose（见
       // AgentRegistrations）。agent 销毁时 agent.ctx 也会回收它，两条路径都成立。
       servers.set(bare.serverName, fiber)
